@@ -87,14 +87,24 @@ def _expected_shortfall(rets, alpha: float) -> float:
     ``1-alpha`` tail of the return series (e.g. ``alpha=0.95`` -> mean of the worst
     5% of days, reported as a positive loss). This is the headline tail metric --
     the thing a tail-aware allocator should minimise and a variance-only one
-    ignores.
+    ignores. If the tail spans a fractional number of days, only the required
+    fraction of the last day is included, even when returns tie at the cutoff.
     """
     rets = np.asarray(rets, dtype=float)
     if rets.size == 0:
         return 0.0
-    q = float(np.quantile(rets, 1.0 - alpha))  # left-tail return cutoff (VaR, signed)
-    tail = rets[rets <= q]
-    return float(-tail.mean()) if tail.size else float(-q)
+    if not 0 <= alpha <= 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if np.isnan(rets).any():
+        return float("nan")
+
+    mass = rets.size - alpha * rets.size
+    if mass <= 1:
+        return float(-rets.min())
+    # The first k days count in full, the next supplies the remaining mass.
+    k = int(np.ceil(mass)) - 1
+    partitioned = np.partition(rets, k, axis=None)
+    return float(-(partitioned[:k].sum() + (mass - k) * partitioned[k]) / mass)
 
 
 def _max_drawdown(rets) -> float:
